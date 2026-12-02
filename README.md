@@ -27,15 +27,18 @@ To load the native library there are two options:
 ## Building from source
 
 Install Java 25, CMake 3.20+, a native toolchain with C++23 support and system
-headers, and matching LLVM and Clang development packages with libclang and CMake
-package files. Use Xcode command-line tools on macOS or the Windows SDK and MSVC headers
-on Windows. On Ubuntu, install `clang`, `libclang-dev`, `llvm-dev`,
-`libxml2-dev`, `libzstd-dev`, and `zlib1g-dev`.
+headers. The Clang prefix must contain the driver in `bin`, `include/clang-c/Index.h`,
+and the matching libclang shared library (import library on Windows) in `lib` or `lib64`.
+On Windows, install the Windows SDK and MSVC headers, and use `libclang.lib` with
+`libclang.dll` in `bin` or on `PATH`. On macOS, use Xcode command-line tools;
+on Ubuntu, install `clang` and `libclang-dev`.
 
-Set `PGM_LLVM_DIR` to the absolute LLVM install path (or pass `-PpgmLlvmDir=...`)
-and run `./gradlew build --configuration-cache` (`gradlew.bat` on Windows).
+Set `PGM_CLANG_DIR` to the absolute Clang installation path (or pass
+`-PpgmClangDir=...`) and run `./gradlew build --configuration-cache`
+(`gradlew.bat` on Windows). On Ubuntu, use the parent of the resolved driver's
+`bin` directory: `dirname "$(dirname "$(realpath /usr/bin/clang)")"`.
 The pinned Linux x86-64 wheel supplies the C headers on every host. JAR
-consumers don't need LLVM or CMake.
+consumers don't need Clang, libclang, or CMake.
 
 The generated API omits system-header helpers, `C_LONG`, and setters for const metadata.
 

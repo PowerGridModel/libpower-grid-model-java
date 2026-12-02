@@ -98,17 +98,12 @@ def extractHeaders = tasks.register("extractPGMHeaderFiles", Sync) {
 
 def osName = System.getProperty("os.name").toLowerCase(Locale.ROOT)
 def windows = osName.contains("windows")
-def llvmRoot = providers.gradleProperty("pgmLlvmDir").orElse(providers.environmentVariable("PGM_LLVM_DIR"))
+def clangRoot = providers.gradleProperty("pgmClangDir").orElse(providers.environmentVariable("PGM_CLANG_DIR"))
 def nativeTool = pgmDir.dir("native-tool")
 def executablePath = windows ? "bin/pgm-extract.exe" : "bin/pgm-extract"
 def buildExtractor = tasks.register("buildPGMExtractor", BuildPgmExtractor) {
     source.set(layout.projectDirectory.dir("buildSrc/src/main/native/pgm-bindings"))
-    llvmDirectory.set(llvmRoot)
-    inputs.files(llvmRoot.map { path ->
-        ["llvm/LLVMConfigVersion.cmake", "clang/ClangConfigVersion.cmake"].collect {
-            new File(path, "lib/cmake/${it}")
-        }
-    }.orElse([])).withPropertyName("llvmPackageVersions").withPathSensitivity(PathSensitivity.NONE)
+    clangDirectory.set(clangRoot)
     output.set(nativeTool)
 }
 
@@ -122,7 +117,7 @@ def inspect = tasks.register("inspectPGMDeclarations", ExtractPgmDeclarations) {
     headerDirectory.set(headersDir)
     sdkDirectory.set(sdk)
     it.windows.set(windows)
-    llvmDirectory.set(llvmRoot)
+    clangDirectory.set(clangRoot)
     platform.set("$osName/${System.getProperty('os.arch')}".toString())
     inventory.set(pgmDir.file("declarations.json"))
 }

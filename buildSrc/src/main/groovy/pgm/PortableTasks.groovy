@@ -16,18 +16,17 @@ import org.gradle.process.ExecOperations
 abstract class BuildPgmExtractor extends DefaultTask {
     @Inject abstract ExecOperations getExecOperations()
     @InputDirectory @PathSensitive(PathSensitivity.RELATIVE) abstract DirectoryProperty getSource()
-    @Input @Optional abstract Property<String> getLlvmDirectory()
+    @Input @Optional abstract Property<String> getClangDirectory()
     @OutputDirectory abstract DirectoryProperty getOutput()
 
     @TaskAction
     void build() {
-        def prefix = LlvmInstallation.require(llvmDirectory)
+        def prefix = ClangInstallation.require(clangDirectory)
         def buildDirectory = output.get().asFile
         def bin = new File(buildDirectory, 'bin')
         execOperations.exec {
             commandLine 'cmake', '-S', source.get().asFile, '-B', buildDirectory,
-                    "-DLLVM_DIR=${new File(prefix, 'lib/cmake/llvm')}",
-                    "-DClang_DIR=${new File(prefix, 'lib/cmake/clang')}",
+                    "-DPGM_CLANG_DIR=${prefix}",
                     '-DCMAKE_BUILD_TYPE=Release', "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=${bin}",
                     "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=${bin}"
         }
@@ -42,14 +41,14 @@ abstract class ExtractPgmDeclarations extends DefaultTask {
     @InputFile @PathSensitive(PathSensitivity.NONE) abstract RegularFileProperty getExtractor()
     @InputDirectory @PathSensitive(PathSensitivity.RELATIVE) abstract DirectoryProperty getHeaderDirectory()
     @Input @Optional abstract Property<String> getSdkDirectory()
-    @Input @Optional abstract Property<String> getLlvmDirectory()
+    @Input @Optional abstract Property<String> getClangDirectory()
     @Input abstract Property<Boolean> getWindows()
     @Input abstract Property<String> getPlatform()
     @OutputFile abstract RegularFileProperty getInventory()
 
     @TaskAction
     void inspect() {
-        def prefix = LlvmInstallation.require(llvmDirectory)
+        def prefix = ClangInstallation.require(clangDirectory)
         def driver = new File(prefix, windows.get() ? 'bin/clang.exe' : 'bin/clang')
         if (!driver.isFile()) {
             throw new GradleException("Clang driver is missing: ${driver}")
@@ -84,14 +83,14 @@ abstract class EmitPgmBindings extends DefaultTask {
     }
 }
 
-final class LlvmInstallation {
+final class ClangInstallation {
     static File require(Property<String> path) {
         if (!path.isPresent()) {
-            throw new GradleException('LLVM and Clang development tools, including libclang, are required; set pgmLlvmDir or PGM_LLVM_DIR to their installation directory.')
+            throw new GradleException('Clang and libclang development files are required; set pgmClangDir or PGM_CLANG_DIR to their installation directory.')
         }
         def prefix = new File(path.get())
         if (!prefix.isAbsolute() || !prefix.isDirectory()) {
-            throw new GradleException("Expected an absolute LLVM installation directory, got: ${prefix}")
+            throw new GradleException("Expected an absolute Clang installation directory, got: ${prefix}")
         }
         return prefix
     }
