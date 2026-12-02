@@ -26,7 +26,7 @@ To load the native library there are two options:
 
 ## Building from source
 
-Install Java 25, CMake 3.20+, a native toolchain with C++23 support and system
+Install Java 25, CMake 4.3+, a native toolchain with C++23 support and system
 headers. The Clang prefix must contain the driver in `bin`, `include/clang-c/Index.h`,
 and the matching libclang shared library (import library on Windows) in `lib` or `lib64`.
 On Windows, install the Windows SDK and MSVC headers, and use `libclang.lib` with
