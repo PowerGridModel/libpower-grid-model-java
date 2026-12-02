@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <exception>
 #include <filesystem>
+#include <format>
 #include <iostream>
 #include <limits>
 #include <map>
@@ -151,12 +152,12 @@ class Consumer {
 
     void reject(const std::string& reason) {
         failed = true;
-        std::cerr << location << ": error: " << text(clang_getCursorSpelling(declaration)) << " [" << target
-                  << "]: " << reason << '\n';
+        std::cerr << std::format("{}: error: {} [{}]: {}\n", location, text(clang_getCursorSpelling(declaration)),
+                                 target, reason);
     }
 
     std::optional<Object> unsupported(CXType type, const std::string& reason) {
-        reject(text(clang_getTypeSpelling(type)) + ": " + reason);
+        reject(std::format("{}: {}", text(clang_getTypeSpelling(type)), reason));
         return std::nullopt;
     }
 
@@ -268,7 +269,7 @@ class Consumer {
         auto existing = bindings.find(name);
         if (existing != bindings.end()) {
             if (existing->second.shape != Value(std::move(shape))) {
-                reject("conflicting redeclaration: " + name);
+                reject(std::format("conflicting redeclaration: {}", name));
             }
             return;
         }
@@ -322,11 +323,10 @@ class Consumer {
         auto filename = text(clang_getFileName(file));
         std::error_code error;
         auto path = fs::weakly_canonical(fs::path(std::u8string(filename.begin(), filename.end())), error);
-        auto position = ":" + std::to_string(line) + ":" + std::to_string(column);
         if (error) {
             declaration = cursor;
-            location = filename + position;
-            reject("cannot resolve header path: " + error.message());
+            location = std::format("{}:{}:{}", filename, line, column);
+            reject(std::format("cannot resolve header path: {}", error.message()));
             return;
         }
         const auto relativePath = path.lexically_relative(root).generic_u8string();
@@ -334,7 +334,7 @@ class Consumer {
         if (relative != "power_grid_model_c.h" && !relative.starts_with("power_grid_model_c/"))
             return;
         declaration = cursor;
-        location = std::string(relative) + position;
+        location = std::format("{}:{}:{}", relative, line, column);
         auto type = clang_getCursorType(cursor);
         switch (clang_getCursorKind(cursor)) {
         case CXCursor_FunctionDecl:
@@ -351,8 +351,8 @@ class Consumer {
                     clang_getCursorTLSKind(cursor) != CXTLS_None ||
                     clang_Cursor_getStorageClass(cursor) != CX_SC_Extern ||
                     !clang_Cursor_isNull(clang_Cursor_getVarDeclInitializer(cursor))) {
-                    reject("expected a non-thread-local extern pointer declaration, got " +
-                           text(clang_getTypeSpelling(type)));
+                    reject(std::format("expected a non-thread-local extern pointer declaration, got {}",
+                                       text(clang_getTypeSpelling(type))));
                 } else if (auto pointer = describe(type)) {
                     add(cursor, Object{{"kind", "global"}, {"type", std::move(*pointer)}});
                 }
@@ -436,7 +436,7 @@ int main(int argc, char** argv) try {
     auto status = clang_parseTranslationUnit2FullArgv(index.get(), input.Filename, flags.data(),
                                                       static_cast<int>(flags.size()), &input, 1, 0, &parsed);
     if (status != CXError_Success) {
-        std::cerr << "PGM header parse failed (libclang error " << status << ")\n";
+        std::cerr << std::format("PGM header parse failed (libclang error {})\n", static_cast<int>(status));
         return 1;
     }
     std::unique_ptr<CXTranslationUnitImpl, decltype(&clang_disposeTranslationUnit)> tu(parsed,
