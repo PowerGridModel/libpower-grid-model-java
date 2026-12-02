@@ -2,25 +2,90 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include <clang-c/Index.h>
-#include <llvm/ADT/StringSwitch.h>
-#include <llvm/Support/FormatVariadic.h>
-#include <llvm/Support/JSON.h>
-#include <llvm/Support/raw_ostream.h>
 
-#include <algorithm>
 #include <cstdint>
 #include <exception>
+#include <filesystem>
+#include <iostream>
 #include <limits>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <system_error>
+#include <type_traits>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace {
-using llvm::json::Array;
-using llvm::json::Object;
-using llvm::json::Value;
+namespace fs = std::filesystem;
+
+struct Value;
+using Array = std::vector<Value>;
+using Object = std::map<std::string, Value>;
+
+struct Value {
+    std::variant<bool, long long, std::string, Array, Object> data;
+
+    Value() = default;
+    Value(bool value) : data(value) {}
+    Value(long long value) : data(value) {}
+    Value(const char* value) : data(std::string(value)) {}
+    Value(std::string value) : data(std::move(value)) {}
+    Value(Array value) : data(std::move(value)) {}
+    Value(Object value) : data(std::move(value)) {}
+
+    bool operator==(const Value&) const = default;
+};
+
+void writeJsonString(std::ostream& out, std::string_view text) {
+    constexpr char hex[] = "0123456789abcdef";
+    out.put('"');
+    for (unsigned char byte : text) {
+        if (byte == '"' || byte == '\\') {
+            out.put('\\').put(static_cast<char>(byte));
+        } else if (byte < 0x20) {
+            out << "\\u00" << hex[byte >> 4] << hex[byte & 0x0f];
+        } else {
+            out.put(static_cast<char>(byte));
+        }
+    }
+    out.put('"');
+}
+
+void writeJson(std::ostream& out, const Value& value) {
+    std::visit(
+        [&](const auto& entry) {
+            using T = std::decay_t<decltype(entry)>;
+            if constexpr (std::is_same_v<T, bool>) {
+                out << (entry ? "true" : "false");
+            } else if constexpr (std::is_same_v<T, long long>) {
+                out << std::to_string(entry);
+            } else if constexpr (std::is_same_v<T, std::string>) {
+                writeJsonString(out, entry);
+            } else {
+                constexpr bool array = std::is_same_v<T, Array>;
+                out.put(array ? '[' : '{');
+                bool first = true;
+                for (const auto& item : entry) {
+                    if (!std::exchange(first, false)) {
+                        out.put(',');
+                    }
+                    if constexpr (array) {
+                        writeJson(out, item);
+                    } else {
+                        writeJsonString(out, item.first);
+                        out.put(':');
+                        writeJson(out, item.second);
+                    }
+                }
+                out.put(array ? ']' : '}');
+            }
+        },
+        value.data);
+}
 
 std::string text(CXString value) {
     auto const* data = clang_getCString(value);
@@ -29,9 +94,16 @@ std::string text(CXString value) {
     return result;
 }
 
-std::string normalized(std::string path) {
-    std::replace(path.begin(), path.end(), '\\', '/');
-    return path;
+int standardTypeBytes(std::string_view name) {
+    if (name == "int8_t" || name == "uint8_t")
+        return 1;
+    if (name == "int16_t" || name == "uint16_t")
+        return 2;
+    if (name == "int32_t" || name == "uint32_t")
+        return 4;
+    if (name == "int64_t" || name == "uint64_t" || name == "size_t")
+        return 8;
+    return 0;
 }
 
 bool unsignedInteger(CXTypeKind kind) {
@@ -70,7 +142,7 @@ struct Binding {
 };
 
 class Consumer {
-    std::string root;
+    fs::path root;
     std::string target;
     std::map<std::string, Binding> bindings;
     CXCursor declaration = clang_getNullCursor();
@@ -79,8 +151,8 @@ class Consumer {
 
     void reject(const std::string& reason) {
         failed = true;
-        llvm::errs() << location << ": error: " << text(clang_getCursorSpelling(declaration)) << " [" << target
-                     << "]: " << reason << '\n';
+        std::cerr << location << ": error: " << text(clang_getCursorSpelling(declaration)) << " [" << target
+                  << "]: " << reason << '\n';
     }
 
     std::optional<Object> unsupported(CXType type, const std::string& reason) {
@@ -126,17 +198,7 @@ class Consumer {
         case CXType_Typedef: {
             auto alias = clang_getTypeDeclaration(type);
             auto name = text(clang_getCursorSpelling(alias));
-            auto bytes = llvm::StringSwitch<int>(name)
-                             .Case("int8_t", 1)
-                             .Case("uint8_t", 1)
-                             .Case("int16_t", 2)
-                             .Case("uint16_t", 2)
-                             .Case("int32_t", 4)
-                             .Case("uint32_t", 4)
-                             .Case("int64_t", 8)
-                             .Case("uint64_t", 8)
-                             .Case("size_t", 8)
-                             .Default(0);
+            auto bytes = standardTypeBytes(name);
             if (bytes) {
                 auto kind = clang_getCanonicalType(type).kind;
                 bool isUnsigned = name.front() == 'u' || name == "size_t";
@@ -257,14 +319,22 @@ class Consumer {
         clang_getExpansionLocation(clang_getCursorLocation(cursor), &file, &line, &column, nullptr);
         if (!file)
             return;
-        auto path = normalized(text(clang_getFileName(file)));
-        llvm::StringRef relative(path);
-        if (!relative.consume_front(root) ||
-            (relative != "power_grid_model_c.h" && !relative.starts_with("power_grid_model_c/"))) {
+        auto filename = text(clang_getFileName(file));
+        std::error_code error;
+        auto path = fs::weakly_canonical(fs::path(std::u8string(filename.begin(), filename.end())), error);
+        auto position = ":" + std::to_string(line) + ":" + std::to_string(column);
+        if (error) {
+            declaration = cursor;
+            location = filename + position;
+            reject("cannot resolve header path: " + error.message());
             return;
         }
+        const auto relativePath = path.lexically_relative(root).generic_u8string();
+        const std::string_view relative(reinterpret_cast<const char*>(relativePath.data()), relativePath.size());
+        if (relative != "power_grid_model_c.h" && !relative.starts_with("power_grid_model_c/"))
+            return;
         declaration = cursor;
-        location = relative.str() + ":" + std::to_string(line) + ":" + std::to_string(column);
+        location = std::string(relative) + position;
         auto type = clang_getCursorType(cursor);
         switch (clang_getCursorKind(cursor)) {
         case CXCursor_FunctionDecl:
@@ -329,10 +399,7 @@ class Consumer {
     }
 
   public:
-    Consumer(std::string root, std::string target) : root(normalized(std::move(root))), target(std::move(target)) {
-        if (this->root.back() != '/')
-            this->root += '/';
-    }
+    Consumer(fs::path root, std::string target) : root(fs::weakly_canonical(root)), target(std::move(target)) {}
 
     std::optional<Object> extract(CXTranslationUnit tu) {
         clang_visitChildren(
@@ -356,7 +423,7 @@ class Consumer {
 
 int main(int argc, char** argv) try {
     if (argc < 3 || !*argv[1]) {
-        llvm::errs() << "usage: pgm-extract <absolute-header-directory> <absolute-clang-path> [clang flags...]\n";
+        std::cerr << "usage: pgm-extract <absolute-header-directory> <absolute-clang-path> [clang flags...]\n";
         return 2;
     }
     constexpr char source[] = "#include <power_grid_model_c.h>\n#include <power_grid_model_c/dataset_definitions.h>\n";
@@ -369,7 +436,7 @@ int main(int argc, char** argv) try {
     auto status = clang_parseTranslationUnit2FullArgv(index.get(), input.Filename, flags.data(),
                                                       static_cast<int>(flags.size()), &input, 1, 0, &parsed);
     if (status != CXError_Success) {
-        llvm::errs() << "PGM header parse failed (libclang error " << status << ")\n";
+        std::cerr << "PGM header parse failed (libclang error " << status << ")\n";
         return 1;
     }
     std::unique_ptr<CXTranslationUnitImpl, decltype(&clang_disposeTranslationUnit)> tu(parsed,
@@ -377,7 +444,7 @@ int main(int argc, char** argv) try {
     bool parseFailed = false;
     for (unsigned i = 0, count = clang_getNumDiagnostics(tu.get()); i < count; ++i) {
         auto diagnostic = clang_getDiagnostic(tu.get(), i);
-        llvm::errs() << text(clang_formatDiagnostic(diagnostic, clang_defaultDiagnosticDisplayOptions())) << '\n';
+        std::cerr << text(clang_formatDiagnostic(diagnostic, clang_defaultDiagnosticDisplayOptions())) << '\n';
         parseFailed |= clang_getDiagnosticSeverity(diagnostic) >= CXDiagnostic_Error;
         clang_disposeDiagnostic(diagnostic);
     }
@@ -388,11 +455,13 @@ int main(int argc, char** argv) try {
     clang_TargetInfo_dispose(targetInfo);
     auto result = Consumer(argv[1], std::move(target)).extract(tu.get());
     if (!result) {
-        llvm::errs() << "PGM header extraction failed or produced no declarations\n";
+        std::cerr << "PGM header extraction failed or produced no declarations\n";
         return 1;
     }
-    llvm::outs() << llvm::formatv("{0}\n", Value(std::move(*result)));
+    writeJson(std::cout, Value(std::move(*result)));
+    std::cout << '\n';
+    return 0;
 } catch (const std::exception& error) {
-    llvm::errs() << "PGM header extraction failed: " << error.what() << '\n';
+    std::cerr << "PGM header extraction failed: " << error.what() << '\n';
     return 1;
 }
