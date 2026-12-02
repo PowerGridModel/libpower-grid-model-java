@@ -153,7 +153,7 @@ tasks.register("generatePGMBindings", GeneratePgmBindings) {
         jextractExecutables.from(file(localJextractBin))
     } else {
         dependsOn(tasks.named('extractJextract'))
-        def executableName = osName.contains("windows") ? "jextract.exe" : "jextract"
+        def executableName = osName.contains("windows") ? "jextract.bat" : "jextract"
         jextractExecutables.from(fileTree(jextractDir) {
             include "**/bin/$executableName"
         })
