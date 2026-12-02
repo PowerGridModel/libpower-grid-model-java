@@ -54,26 +54,6 @@ java --enable-native-access=ALL-UNNAMED -cp "path/to/reference.jar:build/pgm/ver
 On Windows, use `;` in the classpath. To test explicit loading, pass the path
 to the matching library extracted from the JAR as an argument to `BindingSmoke`.
 
-## Checklist after creating a repository from this template
-
-Update the following items manually before publishing your repository:
-
-- [x] Rename the repository and update all references in this file.
-- [x] Replace all `pgm-template-repo` references across the repository, especially in this README and REUSE.toml.
-- [x] Replace the project title and description in this README.
-- [ ] Ensure all third-party licenses are present in [LICENSES](https://github.com/PowerGridModel/libpower-grid-model-java/tree/main/LICENSES).
-
-### Optional checks
-
-Change these if applicable.
-
-- [ ] Replace Power Grid Model project-specific links (for example contributing, support, release, security, and code of conduct links) 
-with links for your project.
-- [ ] Add logos and badges corresponding to relevant pages
-- [ ] Verify [LICENSE](https://github.com/PowerGridModel/libpower-grid-model-java/blob/main/LICENSE) copyright holder and year(s).
-Also verify SPDX copyright headers in source and documentation files.
-- [ ] Include documents present in [Home page of PGM org](https://github.com/PowerGridModel/.github/) in documentation if they are created.
-
 ## License
 
 This project is licensed under the Mozilla Public License, version 2.0 - see
