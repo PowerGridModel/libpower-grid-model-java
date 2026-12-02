@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Contributors to the Power Grid Model project <powergridmodel@lfenergy.org>
 # SPDX-License-Identifier: MPL-2.0
 
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 4.3)
 project(pgm_bindings LANGUAGES CXX)
 
 unset(LIBCLANG_INCLUDE_DIR CACHE)
