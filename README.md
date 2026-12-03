@@ -13,8 +13,8 @@ SPDX-License-Identifier: MPL-2.0
 The PGM methods are available through class `org.lfenergy.pgm.PowerGridModelC`. The method names are identical to the method names in the C-documentation.
 
 To load the native library there are two options:
-- on supported architectures, the library can be autoloaded using `PGMLoader.autoload()`
-- on other architecture, you can build and load the library yourself using `System.load(...)`, and verify if you've loaded it correctly using `PGMLoader.check()`.
+- on supported architectures, the library can be autoloaded using `new PGMLoader().autoload()`
+- on other architectures, you can build and load the library yourself using `System.load(...)`, and verify it using `new PGMLoader().check(true)`.
 
 ## Supported architectures
 
@@ -24,26 +24,35 @@ To load the native library there are two options:
 - Linux x86-64
 - Windows x86-64
 
+## Building from source
 
-## Checklist after creating a repository from this template
+Install Java 25, CMake 4.3+, a native toolchain with C++23 support and system
+headers. The Clang prefix must contain the driver in `bin`, `include/clang-c/Index.h`,
+and the matching libclang shared library (import library on Windows) in `lib` or `lib64`.
+On Windows, install the Windows SDK and MSVC headers, and use `libclang.lib` with
+`libclang.dll` in `bin` or on `PATH`. On macOS, use Xcode command-line tools;
+on Ubuntu, install `clang` and `libclang-dev`.
 
-Update the following items manually before publishing your repository:
+Set `PGM_CLANG_DIR` to the absolute Clang installation path (or pass
+`-PpgmClangDir=...`) and run `./gradlew build --configuration-cache`
+(`gradlew.bat` on Windows). On Ubuntu, use the parent of the resolved driver's
+`bin` directory: `dirname "$(dirname "$(realpath /usr/bin/clang)")"`.
+The pinned Linux x86-64 wheel supplies the C headers on every host. JAR
+consumers don't need Clang, libclang, or CMake.
 
-- [x] Rename the repository and update all references in this file.
-- [x] Replace all `pgm-template-repo` references across the repository, especially in this README and REUSE.toml.
-- [x] Replace the project title and description in this README.
-- [ ] Ensure all third-party licenses are present in [LICENSES](https://github.com/PowerGridModel/libpower-grid-model-java/tree/main/LICENSES).
+The generated API omits system-header helpers, `C_LONG`, and setters for const metadata.
 
-### Optional checks
+### Verifying a build on another supported host
 
-Change these if applicable.
+Verify the reference JAR's checksum and smoke-test that same JAR:
 
-- [ ] Replace Power Grid Model project-specific links (for example contributing, support, release, security, and code of conduct links) 
-with links for your project.
-- [ ] Add logos and badges corresponding to relevant pages
-- [ ] Verify [LICENSE](https://github.com/PowerGridModel/libpower-grid-model-java/blob/main/LICENSE) copyright holder and year(s).
-Also verify SPDX copyright headers in source and documentation files.
-- [ ] Include documents present in [Home page of PGM org](https://github.com/PowerGridModel/.github/) in documentation if they are created.
+```sh
+javac -cp path/to/reference.jar -d build/pgm/verification buildSrc/verification/BindingSmoke.java
+java --enable-native-access=ALL-UNNAMED -cp "path/to/reference.jar:build/pgm/verification" BindingSmoke
+```
+
+On Windows, use `;` in the classpath. To test explicit loading, pass the path
+to the matching library extracted from the JAR as an argument to `BindingSmoke`.
 
 ## License
 
