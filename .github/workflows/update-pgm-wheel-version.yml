@@ -78,7 +78,7 @@ jobs:
           delete-branch: true
           title: "build: update PGM wheel version"
           body: |
-            Updates `pgmVersion` in `build.gradle``.
+            Updates `pgmVersion` in `build.gradle`.
 
             Source: latest GitHub release from `PowerGridModel/power-grid-model`.
           labels: |
