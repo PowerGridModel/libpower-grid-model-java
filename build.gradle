@@ -14,7 +14,7 @@ repositories {
     mavenCentral()
 }
 
-def pgmVersion = "1.13.253"
+def pgmVersion = "1.13.259"
 ext.pgmVersion = pgmVersion
 apply plugin: 'pgm-build'
 
